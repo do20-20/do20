@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monte Carlo &amp; Dynamic Programming</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#e9edf2;--card:#fff;--text:#17202e;--accent:#0f766e;--line:#d5dce5}
+  @media (prefers-color-scheme:dark){:root{--bg:#10151d;--card:#1a212c;--text:#e8edf4;--accent:#2dd4bf;--line:#2b3442}}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Cairo,Tahoma,sans-serif;background:var(--bg);color:var(--text);height:100vh;height:100dvh;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px}
+  @media (max-width:860px){body{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+  section{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  body.full section{display:none}
+  body.full section.active{display:flex}
+  body.full{grid-template-columns:1fr;grid-template-rows:1fr}
+  header{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+  h2{flex:1;font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right}
+  button,header a{font:inherit;font-size:.8rem;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:3px 10px;text-decoration:none;white-space:nowrap}
+  header a{color:var(--accent);font-weight:700}
+  .viewer{flex:1;overflow:auto;padding:10px;direction:ltr;background:var(--bg)}
+  .page{margin:0 auto 10px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.18);overflow:hidden}
+  .page canvas{display:block;width:100%;height:100%}
+  .msg{direction:rtl;text-align:center;padding:32px 12px;line-height:2}
+</style>
+</head>
+<body>
+<script type="module">
+// ===== لإضافة أو تغيير الملفات عدّل هنا =====
+const FILES = [
+  { file: "monte-carlo.pdf",         title: "monte-carlo.pdf" },
+  { file: "dynamic-programming.pdf", title: "dynamic-programming.pdf" },
+];
+// ============================================
+
+const CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";
+const lib = import(CDN + "pdf.min.mjs").then(l => {
+  l.GlobalWorkerOptions.workerSrc = CDN + "pdf.worker.min.mjs";
+  return l;
+});
+
+async function setup({ file, title }) {
+  const section = document.createElement("section");
+  section.innerHTML = `<header><h2>${title}</h2>
+    <button data-z="-0.25" aria-label="تصغير">−</button>
+    <button data-z="0.25" aria-label="تكبير">+</button>
+    <button class="max">ملء الشاشة</button>
+    <a href="${file}" download>تحميل</a></header>
+    <div class="viewer"><div class="msg">جاري التحميل…</div></div>`;
+  document.body.append(section);
+  const viewer = section.querySelector(".viewer");
+  const max = section.querySelector(".max");
+  max.onclick = () => {
+    section.classList.toggle("active");
+    const full = document.body.classList.toggle("full");
+    max.textContent = full ? "رجوع" : "ملء الشاشة";
+  };
+
+  try {
+    const pdf = await (await lib).getDocument({ url: file, isEvalSupported: false }).promise;
+    let zoom = 1, observer, lastWidth = 0;
+
+    async function render(box, width) {
+      if (box.dataset.done) return;
+      box.dataset.done = 1;
+      const page = await pdf.getPage(+box.dataset.n);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: width / base.width * Math.min(devicePixelRatio || 1, 2) });
+      const canvas = document.createElement("canvas");
+      canvas.width = vp.width;
+      canvas.height = vp.height;
+      box.style.height = width * base.height / base.width + "px";
+      box.append(canvas);
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    }
+
+    const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
+
+    function layout() {
+      if (!viewer.clientWidth) return;
+      lastWidth = viewer.clientWidth;
+      const position = viewer.scrollTop / viewer.scrollHeight;
+      observer?.disconnect();
+      viewer.innerHTML = "";
+      const width = Math.min(viewer.clientWidth - 20, 900) * zoom;
+      observer = new IntersectionObserver(entries => entries.forEach(e => {
+        if (e.isIntersecting) render(e.target, width);
+      }), { root: viewer, rootMargin: "600px" });
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const box = document.createElement("div");
+        box.className = "page";
+        box.dataset.n = n;
+        box.style.width = width + "px";
+        box.style.height = width * first.height / first.width + "px";
+        viewer.append(box);
+        observer.observe(box);
+      }
+      viewer.scrollTop = position * viewer.scrollHeight;
+    }
+
+    section.querySelectorAll("[data-z]").forEach(b => b.onclick = () => {
+      zoom = Math.min(3, Math.max(.5, zoom + +b.dataset.z));
+      layout();
+    });
+    new ResizeObserver(() => {
+      if (viewer.clientWidth && Math.abs(viewer.clientWidth - lastWidth) > 20) layout();
+    }).observe(viewer);
+    layout();
+  } catch (err) {
+    console.error(err);
+    viewer.innerHTML = `<div class="msg">تعذر عرض الملف.<br>اتأكد إن <b dir="ltr">${file}</b> مرفوع جنب <b dir="ltr">index.html</b>.</div>`;
+  }
+}
+
+FILES.forEach(setup);
+</script>
+</body>
+</html>
